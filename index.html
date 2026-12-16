@@ -93,7 +93,7 @@
     <div class="brand"><div class="logo"></div>Reacho<small>AI</small></div>
     <div class="credits">
       <a href="/pricing.html" class="navlink">Pricing</a>
-      <div class="pill"><b id="credits">45</b>&nbsp;searches left</div>
+      <div class="pill"><b id="credits">—</b>&nbsp;searches left</div>
       <button class="logout" id="logoutBtn" style="display:none" onclick="logout()">Logout</button>
       <div class="avatar" id="avatar" title="">·</div>
     </div>
@@ -147,8 +147,12 @@
 
 <script>
 let CURRENT = "";
+let LASTDATA = null; // {company, people} — for client-side export
+function setCredits(n){const el=document.getElementById('credits');if(el)el.textContent=n;}
 const tLabel={cxo:'C-SUITE',vp:'VP',dir:'DIRECTOR',other:'TEAM'};
 function initials(n){return String(n).split(' ').map(x=>x[0]).slice(0,2).join('').toUpperCase()}
+
+// local demo fallback so the page always shows something before keys/top-up
 const MOCK={
   google:[{name:'Sundar Pichai',role:'Chief Executive Officer',tier:'cxo',location:'Mountain View, US',linkedin:'https://linkedin.com/in/sundarpichai'},
     {name:'Ruth Porat',role:'President & CIO',tier:'cxo',location:'California, US',linkedin:'#'},
@@ -161,8 +165,10 @@ const MOCK={
 function mockFor(name){const k=String(name).toLowerCase().replace(/[^a-z]/g,'');return MOCK[k]||[
   {name:'Demo CEO',role:'Chief Executive Officer',tier:'cxo',location:'India',linkedin:'#'},
   {name:'Demo VP',role:'VP, Sales',tier:'vp',location:'India',linkedin:'#'}];}
+
 function showSkeleton(){const g=document.getElementById('grid');g.innerHTML='';for(let i=0;i<4;i++){const d=document.createElement('div');d.className='skel';g.appendChild(d);}}
 function setHead(name,veri,cls){document.getElementById('cname').textContent=name;document.getElementById('clogo').textContent=initials(name)[0]||'·';const v=document.getElementById('veri');v.textContent=veri;v.className='veri'+(cls?' '+cls:'');}
+
 function renderPeople(people){
   const g=document.getElementById('grid');g.innerHTML='';
   people.forEach((p,idx)=>{
@@ -179,33 +185,66 @@ function renderPeople(people){
     g.appendChild(el);
   });
 }
+
 async function run(){
   const v=document.getElementById('q').value.trim();if(!v)return;
   CURRENT=v;document.getElementById('btn').disabled=true;showSkeleton();
   setHead(v,'Searching…','demo');
   try{
-    const r=await fetch('/api/people?company='+encodeURIComponent(v)+'&format=json');
+    const token = window.getToken ? await window.getToken() : null;
+    const r=await fetch('/api/people?company='+encodeURIComponent(v)+'&format=json',
+      token?{headers:{Authorization:'Bearer '+token}}:{});
+    if(r.status===401){location.replace('/auth.html');return;}
+    if(r.status===402){
+      const d=await r.json().catch(()=>({}));
+      setHead(v,'Out of credits','demo');
+      document.getElementById('grid').innerHTML='<div style="grid-column:1/-1;text-align:center;color:var(--muted);padding:34px 10px">'+((d&&d.message)||'You are out of credits.')+' <a href="/pricing.html" style="color:var(--brand);font-weight:600">See plans →</a></div>';
+      return;
+    }
     if(!r.ok)throw 0;
     const d=await r.json();
+    if(typeof d.creditsLeft==='number')setCredits(d.creditsLeft);
     const vmap={high:['✓ Verified company · '+d.count+' decision makers',''],
       review:['⚠ Possible match · verify · '+d.count+' found','review'],
       demo:['Demo data (connect engine for live) · '+d.count+' shown','demo']};
     const [txt,cls]=vmap[d.confidence]||vmap.demo;
     setHead(d.company&&d.company.name||v,txt,cls);
+    LASTDATA={company:(d.company&&d.company.name)||v,people:d.people||[]};
     renderPeople(d.people||[]);
   }catch(e){
     const people=mockFor(v);
     setHead(v,'Demo data (engine not connected) · '+people.length+' shown','demo');
+    LASTDATA={company:v,people};
     renderPeople(people);
   }finally{document.getElementById('btn').disabled=false;}
 }
 function demo(n){document.getElementById('q').value=n;run();}
 function toggleMenu(){document.getElementById('menu').classList.toggle('open');}
+// client-side export from the already-fetched data (no extra API call / no extra credit)
 function exp(fmt){document.getElementById('menu').classList.remove('open');
-  if(!CURRENT){alert('Search a company first');return;}
-  window.open('/api/people?company='+encodeURIComponent(CURRENT)+'&format='+fmt,'_blank');}
+  if(!LASTDATA||!LASTDATA.people||!LASTDATA.people.length){alert('Search a company first');return;}
+  const company=LASTDATA.company||'reacho', people=LASTDATA.people;
+  let content, mime;
+  if(fmt==='csv'){
+    const esc=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
+    content=['Name,Role,Tier,Location,LinkedIn'].concat(
+      people.map(p=>[p.name,p.role,p.tier,p.location,p.linkedin].map(esc).join(','))).join('\n');
+    mime='text/csv';
+  } else if(fmt==='xml'){
+    const esc=v=>String(v==null?'':v).replace(/[<>&]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;'}[c]));
+    content='<?xml version="1.0" encoding="UTF-8"?>\n<company name="'+esc(company)+'">\n'+
+      people.map(p=>'  <person>\n    <name>'+esc(p.name)+'</name>\n    <role>'+esc(p.role)+'</role>\n    <tier>'+(p.tier||'')+'</tier>\n    <location>'+esc(p.location)+'</location>\n    <linkedin>'+esc(p.linkedin)+'</linkedin>\n  </person>').join('\n')+'\n</company>';
+    mime='application/xml';
+  } else {
+    content=JSON.stringify({company,count:people.length,people},null,2); mime='application/json';
+  }
+  const blob=new Blob([content],{type:mime+';charset=utf-8'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);
+  a.download=company.replace(/[^\w.-]+/g,'_')+'-reacho.'+fmt;
+  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
 document.addEventListener('click',e=>{if(!e.target.closest('.exportwrap'))document.getElementById('menu').classList.remove('open');});
-demo('Google');
+// (first paint is triggered from the auth module below, once the token is ready)
 </script>
 
 <script type="module">
@@ -215,10 +254,23 @@ const { data } = await sb.auth.getSession()
 if (!data.session) {
   location.replace('/auth.html')
 } else {
-  const email = data.session.user.email || ''
+  const user = data.session.user
+  const email = user.email || ''
   const av = document.getElementById('avatar')
   av.textContent = email.slice(0,2).toUpperCase(); av.title = email
   document.getElementById('logoutBtn').style.display = ''
+  // fresh access token for every API call (auto-refreshes)
+  window.getToken = async () => {
+    const { data } = await sb.auth.getSession()
+    return data.session ? data.session.access_token : null
+  }
+  // real credit balance — RLS lets a user read only their own row
+  try {
+    const { data: prof } = await sb.from('profiles').select('credits').eq('id', user.id).single()
+    if (prof && typeof prof.credits === 'number') setCredits(prof.credits)
+  } catch (e) {}
+  // first paint now that auth + token are ready
+  if (window.demo) window.demo('Google')
 }
 window.logout = async () => { await sb.auth.signOut(); location.replace('/auth.html') }
 </script>
