@@ -25,6 +25,10 @@
   .pill{background:var(--panel);border:1px solid var(--line);border-radius:30px;padding:7px 14px;font-size:13px;color:var(--muted);display:flex;align-items:center;gap:7px;box-shadow:var(--shadow)}
   .pill b{color:var(--text)}
   .avatar{width:33px;height:33px;border-radius:50%;background:linear-gradient(135deg,var(--brand),var(--accent));display:grid;place-items:center;font-weight:600;font-size:12px;color:#fff}
+  .navlink{font-size:14px;color:var(--muted);text-decoration:none;padding:7px 12px;border-radius:9px}
+  .navlink:hover{color:var(--text);background:var(--soft)}
+  .logout{font-size:13px;color:var(--muted);background:var(--panel);border:1px solid var(--line);padding:7px 13px;border-radius:9px;cursor:pointer}
+  .logout:hover{border-color:var(--brand);color:var(--brand)}
   .hero{text-align:center;padding:44px 0 20px}
   .hero h1{font-size:38px;font-weight:700;letter-spacing:-1px;line-height:1.12}
   .hero h1 em{font-style:normal;color:var(--brand)}
@@ -87,7 +91,12 @@
 <div class="wrap">
   <div class="nav">
     <div class="brand"><div class="logo"></div>Reacho<small>AI</small></div>
-    <div class="credits"><div class="pill">⚡ <b>45</b> searches left</div><div class="avatar">DY</div></div>
+    <div class="credits">
+      <a href="/pricing.html" class="navlink">Pricing</a>
+      <div class="pill"><b id="credits">45</b>&nbsp;searches left</div>
+      <button class="logout" id="logoutBtn" style="display:none" onclick="logout()">Logout</button>
+      <div class="avatar" id="avatar" title="">·</div>
+    </div>
   </div>
   <div class="hero">
     <h1>Find any company's <em>decision makers</em></h1>
@@ -197,6 +206,21 @@ function exp(fmt){document.getElementById('menu').classList.remove('open');
   window.open('/api/people?company='+encodeURIComponent(CURRENT)+'&format='+fmt,'_blank');}
 document.addEventListener('click',e=>{if(!e.target.closest('.exportwrap'))document.getElementById('menu').classList.remove('open');});
 demo('Google');
+</script>
+
+<script type="module">
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+const sb = createClient('https://xboymgmuqiillhvjsynz.supabase.co','sb_publishable_RonTRjQiEKcIBsPUn2xpfQ_gR2cMPj2')
+const { data } = await sb.auth.getSession()
+if (!data.session) {
+  location.replace('/auth.html')
+} else {
+  const email = data.session.user.email || ''
+  const av = document.getElementById('avatar')
+  av.textContent = email.slice(0,2).toUpperCase(); av.title = email
+  document.getElementById('logoutBtn').style.display = ''
+}
+window.logout = async () => { await sb.auth.signOut(); location.replace('/auth.html') }
 </script>
 </body>
 </html>
