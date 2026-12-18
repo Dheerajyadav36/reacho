@@ -28,6 +28,8 @@
   .gbtn{width:100%;padding:11px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--text);font-weight:600;font-size:14.5px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:10px}
   .gbtn:hover{background:var(--soft)}
   .gbtn svg{width:18px;height:18px}
+  .divider{display:flex;align-items:center;gap:12px;margin:18px 0 4px;color:var(--muted2);font-size:12px}
+  .divider::before,.divider::after{content:"";flex:1;height:1px;background:var(--line)}
   .msg{font-size:13px;margin-top:14px;padding:10px 12px;border-radius:9px;display:none}
   .msg.err{display:block;background:#fdeaea;color:var(--err)}
   .msg.ok{display:block;background:var(--accent-soft);color:#0f9d6e}
@@ -52,6 +54,7 @@
     <input id="email" type="email" placeholder="you@company.com" autocomplete="email" />
     <label for="pw">Password</label>
     <input id="pw" type="password" placeholder="••••••••" autocomplete="current-password" />
+    <div id="forgotRow" style="text-align:right;margin-top:8px"><a id="forgotLink" onclick="forgot()" style="font-size:12.5px;color:var(--brand);font-weight:600;text-decoration:none;cursor:pointer">Forgot password?</a></div>
 
     <button class="btn" id="go" onclick="submit()">Sign in</button>
     <div class="msg" id="msg"></div>
@@ -80,10 +83,12 @@ window.toggle = () => {
     $('title').textContent='Create your account'; $('sub').textContent='Start free — no card needed'
     $('go').textContent='Create account'; $('pw').autocomplete='new-password'
     $('switch').innerHTML='Already have an account? <a onclick="toggle()">Sign in</a>'
+    $('forgotRow').style.display='none'
   } else {
     $('title').textContent='Welcome back'; $('sub').textContent='Sign in to find decision makers'
     $('go').textContent='Sign in'; $('pw').autocomplete='current-password'
     $('switch').innerHTML='New to Reacho? <a onclick="toggle()">Create an account</a>'
+    $('forgotRow').style.display=''
   }
 }
 
@@ -112,7 +117,56 @@ window.google = async () => {
   if (error) show('err', error.message)
 }
 
-sb.auth.getSession().then(({ data }) => { if (data.session) location.href = '/' })
+// ---- Forgot password: email a reset link ----
+window.forgot = async () => {
+  const email = $('email').value.trim()
+  if (!email) { show('err','Enter your email above first, then tap “Forgot password?”'); return }
+  clearMsg(); $('go').disabled = true
+  try {
+    const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: 'https://reachoai.vercel.app/auth.html' })
+    if (error) throw error
+    show('ok','Password reset link sent — check your email.')
+  } catch (e) { show('err', e.message || 'Could not send reset email') }
+  finally { $('go').disabled = false }
+}
+
+// ---- Recovery mode: user came back from the reset email ----
+let recovery = false
+function enterRecovery(){
+  if (recovery) return
+  recovery = true
+  $('title').textContent = 'Set a new password'
+  $('sub').textContent = 'Enter a new password for your account'
+  $('email').style.display = 'none'
+  const el = document.querySelector('label[for=email]'); if (el) el.style.display='none'
+  $('pw').value=''; $('pw').autocomplete='new-password'
+  const pl = document.querySelector('label[for=pw]'); if (pl) pl.textContent='New password'
+  $('go').textContent='Update password'; $('go').onclick = window.updatePw
+  $('switch').style.display='none'; $('forgotRow').style.display='none'
+}
+window.updatePw = async () => {
+  const pw = $('pw').value
+  if (!pw || pw.length < 6) { show('err','Password must be at least 6 characters'); return }
+  $('go').disabled = true; clearMsg()
+  try {
+    const { error } = await sb.auth.updateUser({ password: pw })
+    if (error) throw error
+    show('ok','Password updated — taking you in…')
+    setTimeout(()=>{ location.href='/' }, 900)
+  } catch (e) { show('err', e.message || 'Could not update password') }
+  finally { $('go').disabled = false }
+}
+
+sb.auth.onAuthStateChange((event) => { if (event === 'PASSWORD_RECOVERY') enterRecovery() })
+
+// already signed in? go to app — but NEVER during a password recovery
+if (location.hash.includes('type=recovery')) {
+  enterRecovery()
+} else {
+  setTimeout(() => {
+    sb.auth.getSession().then(({ data }) => { if (data.session && !recovery) location.href = '/' })
+  }, 60)
+}
 </script>
 </body>
 </html>
