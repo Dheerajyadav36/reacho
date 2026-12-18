@@ -70,7 +70,11 @@ module.exports = async (req, res) => {
         notes: { user_id: user.id, plan, credits: String(P.credits) },
       }),
     });
-    if (!r.ok) { res.status(502).json({ error: "order_failed" }); return; }
+    if (!r.ok) {
+      const errText = await r.text().catch(() => "");
+      res.status(502).json({ error: "order_failed", message: "Razorpay " + r.status + ": " + errText.slice(0, 220) });
+      return;
+    }
     const order = await r.json();
     // Only public values go to the browser.
     res.status(200).json({
@@ -82,7 +86,7 @@ module.exports = async (req, res) => {
       label: P.label,
       credits: P.credits,
     });
-  } catch {
-    res.status(502).json({ error: "order_failed" });
+  } catch (e) {
+    res.status(502).json({ error: "order_failed", message: "Checkout exception: " + (e && e.message ? e.message : String(e)) });
   }
 };
