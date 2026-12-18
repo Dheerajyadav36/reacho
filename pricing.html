@@ -72,7 +72,7 @@
     <p>Start free. Pay only for what you use — every plan includes monthly credits.</p>
     <div class="toggle">
       <button class="on" id="mBtn" onclick="setCycle('m')">Monthly</button>
-      <button id="yBtn" onclick="setCycle('y')">Annual <span class="save">-10%</span></button>
+      <button id="yBtn" onclick="setCycle('y')">Annual <span class="save">−10%</span></button>
     </div>
   </div>
 
@@ -81,7 +81,7 @@
   <div class="ent">
     <div>
       <h3>Enterprise</h3>
-      <p>Volume pricing, bulk 25k-50k batch jobs, dedicated support, SSO & custom SLA.</p>
+      <p>Volume pricing, bulk 25k–50k batch jobs, dedicated support, SSO & custom SLA.</p>
     </div>
     <a class="cta primary" style="min-width:160px" href="mailto:hello@reacho.ai">Contact Sales</a>
   </div>
@@ -94,14 +94,14 @@
 
 <script>
 const PLANS=[
-  {name:'Free',desc:'Try Reacho, no card needed',m:0,y:0,credit:'$5 credits included',pop:false,cta:'Start free',feats:[
-    ['~100 searches / mo',0],['CSV / JSON export',0],['Community support',1],['1 user',1]]},
-  {name:'Starter',desc:'For individuals & small teams',m:19,y:17,credit:'$19 credits · search from $0.05',pop:true,cta:'Get Starter',feats:[
-    ['Everything in Free',0],['Pay-as-you-go overage',0],['CSV / XML / JSON export',0],['Email support',1],['3 users',1]]},
-  {name:'Scale',desc:'For growing sales teams',m:199,y:179,credit:'$199 credits · search from $0.04',pop:false,cta:'Get Scale',feats:[
-    ['Everything in Starter',0],['API access + keys',0],['Priority support',1],['10 users',1],['Search history & lists',0]]},
-  {name:'Business',desc:'For high-volume operations',m:999,y:899,credit:'$999 credits · search from $0.03',pop:false,cta:'Get Business',feats:[
-    ['Everything in Scale',0],['Bulk batch jobs',0],['Dedicated manager',1],['Unlimited users',1],['99.9% uptime',1]]},
+  {id:'free',name:'Free',desc:'Try Reacho, no card needed',m:0,y:0,credit:'25 searches included',pop:false,cta:'Start free',feats:[
+    ['25 free searches',0],['CSV / JSON export',0],['Community support',1],['1 user',1]]},
+  {id:'starter',name:'Starter',desc:'For individuals & small teams',m:19,y:17,credit:'400 credits · best value',pop:true,cta:'Get Starter',feats:[
+    ['Everything in Free',0],['400 searches',0],['CSV / XML / JSON export',0],['Email support',1],['3 users',1]]},
+  {id:'scale',name:'Scale',desc:'For growing sales teams',m:199,y:179,credit:'5,000 credits',pop:false,cta:'Get Scale',feats:[
+    ['Everything in Starter',0],['5,000 searches',0],['Priority support',1],['10 users',1],['Search history & lists',0]]},
+  {id:'business',name:'Business',desc:'For high-volume operations',m:999,y:899,credit:'30,000 credits',pop:false,cta:'Get Business',feats:[
+    ['Everything in Scale',0],['30,000 searches',0],['Dedicated manager',1],['Unlimited users',1],['99.9% uptime',1]]},
 ];
 let cycle='m';
 function money(n){return n===0?'$0':'$'+n}
@@ -116,13 +116,88 @@ function render(){
       <div class="pdesc">${p.desc}</div>
       <div class="price">${money(price)}<span>${price?'/mo':''}</span></div>
       <div class="credit">${p.credit}</div>
-      <a class="cta ${p.pop?'primary':''}" href="/">${p.cta}</a>
+      ${p.id==='free'
+        ? `<a class="cta ${p.pop?'primary':''}" href="/">${p.cta}</a>`
+        : `<button class="cta ${p.pop?'primary':''}" data-plan="${p.id}" onclick="buyPlan('${p.id}',this)">${p.cta}</button>`}
       <ul class="feats">${feats}</ul>`;
     g.appendChild(card);
   });
 }
 function setCycle(c){cycle=c;document.getElementById('mBtn').className=c==='m'?'on':'';document.getElementById('yBtn').className=c==='y'?'on':'';render();}
 render();
+</script>
+
+<!-- Razorpay secure checkout -->
+<script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+<script type="module">
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+const sb = createClient('https://xboymgmuqiillhvjsynz.supabase.co','sb_publishable_RonTRjQiEKcIBsPUn2xpfQ_gR2cMPj2')
+
+async function session(){ const { data } = await sb.auth.getSession(); return data.session || null }
+
+// Poll the user's own credit balance (RLS: read-own only) until the webhook
+// has topped it up. The browser NEVER adds credits — it only watches.
+async function waitForCredits(userId, before, btn){
+  for (let i=0;i<20;i++){
+    await new Promise(r=>setTimeout(r,1500))
+    try{
+      const { data } = await sb.from('profiles').select('credits').eq('id',userId).single()
+      if (data && typeof data.credits==='number' && data.credits>before){
+        btn.textContent='✓ Credits added!'; btn.disabled=false
+        setTimeout(()=>{ location.href='/' },1200)
+        return
+      }
+    }catch(e){}
+  }
+  btn.textContent='Credits updating… refresh soon'; btn.disabled=false
+}
+
+window.buyPlan = async (plan, btn) => {
+  const s = await session()
+  if (!s){ location.href='/auth.html'; return }      // must be signed in
+  const user = s.user, token = s.access_token
+  const label0 = btn.textContent
+  btn.disabled = true; btn.textContent = 'Starting…'
+
+  // read current balance so we can detect the top-up afterwards
+  let before = 0
+  try{ const { data } = await sb.from('profiles').select('credits').eq('id',user.id).single(); before = (data&&data.credits)||0 }catch(e){}
+
+  // ask OUR server to create the order (amount is fixed server-side)
+  let order
+  try{
+    const r = await fetch('/api/create-order',{
+      method:'POST',
+      headers:{ 'Content-Type':'application/json', Authorization:'Bearer '+token },
+      body: JSON.stringify({ plan })
+    })
+    order = await r.json()
+    if (!r.ok || !order.orderId) throw new Error(order.message||'Could not start checkout')
+  }catch(e){
+    btn.disabled=false; btn.textContent=label0
+    alert(e.message||'Payments not available yet. Please try again shortly.')
+    return
+  }
+
+  // open Razorpay — credits are granted by the WEBHOOK, not this callback
+  const rzp = new Razorpay({
+    key: order.keyId,                 // public test/live key id
+    order_id: order.orderId,
+    amount: order.amount,
+    currency: order.currency,
+    name: 'Reacho',
+    description: order.label + ' plan — ' + order.credits + ' credits',
+    prefill: { email: user.email || '' },
+    theme: { color: '#4f6bed' },
+    handler: function(){
+      btn.textContent = 'Payment received — adding credits…'
+      waitForCredits(user.id, before, btn)
+    },
+    modal: { ondismiss: function(){ btn.disabled=false; btn.textContent=label0 } }
+  })
+  rzp.on('payment.failed', function(){ btn.disabled=false; btn.textContent=label0; alert('Payment failed or cancelled.') })
+  rzp.open()
+}
 </script>
 </body>
 </html>
