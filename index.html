@@ -93,7 +93,7 @@
     <div class="brand"><div class="logo"></div>Reacho<small>AI</small></div>
     <div class="credits">
       <a href="/pricing.html" class="navlink">Pricing</a>
-      <div class="pill"><b id="credits">—</b>&nbsp;searches left</div>
+      <div class="pill"><b id="credits">45</b>&nbsp;searches left</div>
       <button class="logout" id="logoutBtn" style="display:none" onclick="logout()">Logout</button>
       <div class="avatar" id="avatar" title="">·</div>
     </div>
@@ -269,8 +269,14 @@ if (!data.session) {
     const { data: prof } = await sb.from('profiles').select('credits').eq('id', user.id).single()
     if (prof && typeof prof.credits === 'number') setCredits(prof.credits)
   } catch (e) {}
-  // first paint now that auth + token are ready
-  if (window.demo) window.demo('Google')
+  // first paint: a local sample only — NO API call, NO credit used, NO redirect.
+  // (auto-searching on load caused a /auth redirect loop when a request failed.)
+  try {
+    if (window.mockFor && window.renderPeople && window.setHead) {
+      window.setHead('Search a company', 'Type a company name and hit search', 'demo')
+      window.renderPeople(window.mockFor('Google'))
+    }
+  } catch (e) {}
 }
 window.logout = async () => { await sb.auth.signOut(); location.replace('/auth.html') }
 </script>
