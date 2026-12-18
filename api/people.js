@@ -16,6 +16,9 @@ const CACHE_DAYS = Number(process.env.CACHE_DAYS || 30);
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_KEY;
+// Public (anon/publishable) key — used only as the apikey when validating a
+// user's JWT at /auth/v1/user. Safe to keep in server code (it's public).
+const ANON_KEY = process.env.SUPABASE_ANON_KEY || "sb_publishable_RonTRjQiEKcIBsPUn2xpfQ_gR2cMPj2";
 const AUTH_ENABLED = !!(SUPABASE_URL && SERVICE_KEY);
 
 // ---------- name normalisation (AWS == Amazon Web Services handled by provider id) ----------
@@ -82,14 +85,14 @@ async function fetchPeople(company) {
     .slice(0, 12);
 }
 
-// ---------- auth + credits (server-side only, service key) ----------
+// ---------- auth + credits (server-side only) ----------
 async function verifyUser(req) {
   const h = req.headers["authorization"] || req.headers["Authorization"] || "";
   const token = h.startsWith("Bearer ") ? h.slice(7) : "";
   if (!token) return null;
   try {
     const r = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
-      headers: { apikey: SERVICE_KEY, Authorization: "Bearer " + token },
+      headers: { apikey: ANON_KEY, Authorization: "Bearer " + token },
     });
     if (!r.ok) return null;
     const u = await r.json();
