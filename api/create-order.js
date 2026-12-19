@@ -71,8 +71,7 @@ module.exports = async (req, res) => {
       }),
     });
     if (!r.ok) {
-      const errText = await r.text().catch(() => "");
-      res.status(502).json({ error: "order_failed", message: "Razorpay " + r.status + ": " + errText.slice(0, 220) });
+      res.status(502).json({ error: "order_failed", message: "Could not start checkout. Please try again." });
       return;
     }
     const order = await r.json();
@@ -87,6 +86,6 @@ module.exports = async (req, res) => {
       credits: P.credits,
     });
   } catch (e) {
-    res.status(502).json({ error: "order_failed", message: "Checkout exception: " + (e && e.message ? e.message : String(e)) });
+    res.status(502).json({ error: "order_failed", message: "Could not start checkout. Please try again." });
   }
 };
