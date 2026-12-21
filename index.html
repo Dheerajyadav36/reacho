@@ -79,6 +79,11 @@
   .pacts{display:flex;gap:8px;margin-top:11px}
   .lnk{font-size:12px;color:var(--brand);text-decoration:none;border:1px solid var(--line);padding:5px 10px;border-radius:7px;display:inline-flex;align-items:center;gap:5px}
   .lnk:hover{border-color:var(--brand);background:var(--brand-soft)}
+  .reveal-btn{cursor:pointer;background:var(--accent-soft);color:#0f9d6e;border-color:#cdeee0;font-weight:600}
+  .reveal-btn:hover{border-color:var(--accent);background:#dcf5ec}
+  .reveal-btn:disabled{opacity:.6;cursor:default}
+  .contact{margin-top:9px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .contact .lnk{background:var(--accent-soft);color:#0f9d6e;border-color:#cdeee0}
   .pcard .chk{position:absolute;top:14px;right:14px;width:16px;height:16px;accent-color:var(--brand)}
   .skel{background:var(--panel);border:1px solid var(--line);border-radius:13px;height:98px;position:relative;overflow:hidden}
   .skel::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(0,0,0,.04),transparent);animation:sh 1.2s infinite}
@@ -130,6 +135,7 @@
           <div class="clogo" id="clogo">G</div>
           <div><h3 id="cname">Search a company</h3><div class="veri" id="veri">Type a name above to begin</div></div>
         </div>
+        <button class="export" id="desigBtn" onclick="openDesig()" style="margin-right:8px">⚙ Designations <span id="desigBadge" style="opacity:.7">(10)</span></button>
         <div class="exportwrap">
           <button class="export" onclick="toggleMenu()">⬇ Export</button>
           <div class="menu" id="menu">
@@ -148,6 +154,16 @@
 <script>
 let CURRENT = "";
 let LASTDATA = null; // {company, people} — for client-side export
+let LASTPICK = null; // last picked company entity (for re-enrich with new designations)
+// Designations the ENGINE already returns automatically (standard C-suite picks).
+const STD_TITLES = ['ceo','president','cfo','coo','cio','ciso','cto','cmo','chro','cso'];
+const DESIG_DEFAULT = ['CEO','Chairperson','COO','CFO','CTO','CIO','CISO','CMO','CHRO','CAIO'];
+const DESIG_MORE = ['MD','CMD','Founder','Co-Founder','Executive Chairman','CPO','CLO','CSO','CDO','CXO','CCO','CRO','CGO','CBO','CSuO','CKO','CDAO','EVP','SVP','VP'];
+let DESIG_SEL = new Set(DESIG_DEFAULT);      // currently selected
+let DESIG_CUSTOM = [];                        // user-added designations
+function desigNorm(s){return String(s).toLowerCase().replace(/[^a-z0-9]/g,'');}
+// Only designations NOT auto-covered by the engine are sent as extra searches.
+function extraTitles(){return [...DESIG_SEL].filter(t=>!STD_TITLES.includes(desigNorm(t)));}
 function setCredits(n){const el=document.getElementById('credits');if(el)el.textContent=n;}
 const tLabel={cxo:'C-SUITE',vp:'VP',dir:'DIRECTOR',other:'TEAM'};
 function initials(n){return String(n).split(' ').map(x=>x[0]).slice(0,2).join('').toUpperCase()}
@@ -174,30 +190,113 @@ function renderPeople(people){
   people.forEach((p,idx)=>{
     const el=document.createElement('div');el.className='pcard';el.style.animationDelay=(idx*55)+'ms';
     const href=p.linkedin&&p.linkedin!=='#'?p.linkedin:'#';
+    const pic=p.photo?`<div class="ppic" style="background-image:url('${p.photo}');background-size:cover;background-position:center"></div>`:`<div class="ppic">${initials(p.name)}</div>`;
     el.innerHTML=`<input type="checkbox" class="chk">
-      <div class="ppic">${initials(p.name)}</div>
+      ${pic}
       <div class="pinfo">
         <div class="pname">${p.name} <span class="tier t-${p.tier||'other'}">${tLabel[p.tier||'other']}</span></div>
         <div class="prole">${p.role||''}</div>
         <div class="ploc">📍 ${p.location||'—'}</div>
-        <div class="pacts"><a class="lnk" href="${href}" target="_blank">in · LinkedIn</a></div>
+        <div class="pacts">
+          <a class="lnk" href="${href}" target="_blank">in · LinkedIn</a>
+          ${href!=='#'?`<button class="lnk reveal-btn" onclick="reveal(this,'${encodeURIComponent(p.linkedin)}')">✦ Reveal email</button>`:''}
+        </div>
+        <div class="contact"></div>
       </div>`;
     g.appendChild(el);
   });
 }
 
+async function reveal(btn,encUrl){
+  const url=decodeURIComponent(encUrl||'');
+  if(!url||url==='#')return;
+  const card=btn.closest('.pcard');const slot=card.querySelector('.contact');
+  btn.disabled=true;const old=btn.innerHTML;btn.innerHTML='Revealing…';
+  try{
+    const token=window.getToken?await window.getToken():null;
+    const r=await fetch('/api/reveal',{method:'POST',
+      headers:Object.assign({'Content-Type':'application/json'},token?{Authorization:'Bearer '+token}:{}),
+      body:JSON.stringify({linkedin:url,company:(LASTDATA&&LASTDATA.company)||''})});
+    if(r.status===401){location.replace('/auth.html');return;}
+    if(r.status===402){const d=await r.json().catch(()=>({}));
+      slot.innerHTML='<span style="color:#d98a16;font-size:12px">'+((d&&d.message)||'Out of credits')+' <a href="/pricing.html" style="color:var(--brand);font-weight:600">Upgrade →</a></span>';
+      btn.style.display='none';return;}
+    const d=await r.json();
+    if(typeof d.creditsLeft==='number')setCredits(d.creditsLeft);
+    if(!d.found){slot.innerHTML='<span style="color:var(--muted2);font-size:12px">No verified contact found</span>';btn.style.display='none';return;}
+    let html='';
+    if(d.email)html+='<a class="lnk" href="mailto:'+d.email+'">✉ '+d.email+(d.emailType==='work'?' <span style="color:#0f9d6e;font-size:10px">✓ work</span>':'')+'</a>';
+    if(d.phone)html+='<a class="lnk" href="tel:'+d.phone+'">📞 '+d.phone+'</a>';
+    slot.innerHTML=html;btn.style.display='none';
+  }catch(e){btn.disabled=false;btn.innerHTML=old;
+    slot.innerHTML='<span style="color:var(--muted2);font-size:12px">Could not reveal — try again</span>';}
+}
+
+// ── Step 1: name → company picker (user selects the EXACT entity = no wrong data) ──
 async function run(){
   const v=document.getElementById('q').value.trim();if(!v)return;
   CURRENT=v;document.getElementById('btn').disabled=true;showSkeleton();
-  setHead(v,'Searching…','demo');
+  setHead(v,'Finding company…','demo');
   try{
     const token = window.getToken ? await window.getToken() : null;
-    const r=await fetch('/api/people?company='+encodeURIComponent(v)+'&format=json',
+    const r=await fetch('/api/company-search?q='+encodeURIComponent(v),
+      token?{headers:{Authorization:'Bearer '+token}}:{});
+    if(r.status===401){location.replace('/auth.html');return;}
+    if(!r.ok)throw 0;
+    const d=await r.json();
+    const cands=(d&&d.candidates)||[];
+    if(!cands.length)throw 0;
+    if(cands.length===1){pickCompany(cands[0]);return;}
+    renderPicker(cands);
+  }catch(e){
+    // picker engine unavailable → fall back to direct name search (old flow)
+    loadPeople('company='+encodeURIComponent(v), v);
+  }finally{document.getElementById('btn').disabled=false;}
+}
+
+function fmtNum(n){n=Number(n)||0;if(n>=1e6)return (n/1e6).toFixed(1).replace(/\.0$/,'')+'M';if(n>=1e3)return Math.round(n/1e3)+'K';return ''+n;}
+
+function renderPicker(cands){
+  setHead(document.getElementById('q').value.trim(),'Pick the exact company','demo');
+  const g=document.getElementById('grid');g.innerHTML='';
+  const wrap=document.createElement('div');wrap.style.cssText='grid-column:1/-1;display:flex;flex-direction:column;gap:8px';
+  const hint=document.createElement('div');hint.style.cssText='font-size:13px;color:var(--muted);margin-bottom:4px';
+  hint.textContent='Multiple companies match — pick the right one so results stay 100% accurate:';
+  wrap.appendChild(hint);
+  cands.forEach((c,i)=>{
+    const row=document.createElement('button');
+    row.style.cssText='display:flex;align-items:center;gap:12px;width:100%;background:var(--panel);border:'+(i===0?'2px solid var(--brand)':'1px solid var(--line)')+';border-radius:10px;padding:10px 12px;cursor:pointer;text-align:left;box-shadow:var(--shadow)';
+    const logo=c.logo?`<img src="${c.logo}" style="width:40px;height:40px;border-radius:8px;object-fit:cover;flex:0 0 auto" />`:`<div class="ppic" style="width:40px;height:40px;flex:0 0 auto">${initials(c.name)}</div>`;
+    row.innerHTML=logo+
+      `<div style="flex:1;min-width:0">
+        <div style="font-weight:600;font-size:14px;color:var(--text)">${c.name}${c.verified?' <span style="color:var(--brand)">✓</span>':''}${i===0?' <span class="tier t-cxo">best match</span>':''}</div>
+        <div style="font-size:12px;color:var(--muted)">${c.industry?c.industry+' · ':''}${fmtNum(c.followers)} followers</div>
+      </div><span style="color:var(--muted2);font-size:18px">→</span>`;
+    row.onclick=()=>pickCompany(c);
+    wrap.appendChild(row);
+  });
+  g.appendChild(wrap);
+}
+
+function pickCompany(c){
+  LASTPICK=c;
+  showSkeleton();setHead(c.name,'Loading decision makers…','');
+  const p='universalName='+encodeURIComponent(c.universalName||'')+'&name='+encodeURIComponent(c.name||'')+'&companyUrl='+encodeURIComponent(c.linkedin||'');
+  loadPeople(p, c.name);
+}
+
+// ── Step 2: fetch people for the chosen entity (charges 1 credit) ──
+async function loadPeople(params, displayName){
+  const tp=extraTitles(); if(tp.length) params+='&titles='+encodeURIComponent(tp.join(','));
+  document.getElementById('btn').disabled=true;showSkeleton();
+  try{
+    const token = window.getToken ? await window.getToken() : null;
+    const r=await fetch('/api/people?'+params+'&format=json',
       token?{headers:{Authorization:'Bearer '+token}}:{});
     if(r.status===401){location.replace('/auth.html');return;}
     if(r.status===402){
       const d=await r.json().catch(()=>({}));
-      setHead(v,'Out of credits','demo');
+      setHead(displayName,'Out of credits','demo');
       document.getElementById('grid').innerHTML='<div style="grid-column:1/-1;text-align:center;color:var(--muted);padding:34px 10px">'+((d&&d.message)||'You are out of credits.')+' <a href="/pricing.html" style="color:var(--brand);font-weight:600">See plans →</a></div>';
       return;
     }
@@ -208,13 +307,13 @@ async function run(){
       review:['⚠ Possible match · verify · '+d.count+' found','review'],
       demo:['Demo data (connect engine for live) · '+d.count+' shown','demo']};
     const [txt,cls]=vmap[d.confidence]||vmap.demo;
-    setHead(d.company&&d.company.name||v,txt,cls);
-    LASTDATA={company:(d.company&&d.company.name)||v,people:d.people||[]};
+    setHead(d.company&&d.company.name||displayName,txt,cls);
+    LASTDATA={company:(d.company&&d.company.name)||displayName,people:d.people||[]};
     renderPeople(d.people||[]);
   }catch(e){
-    const people=mockFor(v);
-    setHead(v,'Demo data (engine not connected) · '+people.length+' shown','demo');
-    LASTDATA={company:v,people};
+    const people=mockFor(displayName);
+    setHead(displayName,'Demo data (engine not connected) · '+people.length+' shown','demo');
+    LASTDATA={company:displayName,people};
     renderPeople(people);
   }finally{document.getElementById('btn').disabled=false;}
 }
@@ -279,6 +378,80 @@ if (!data.session) {
   } catch (e) {}
 }
 window.logout = async () => { await sb.auth.signOut(); location.replace('/auth.html') }
+</script>
+<!-- ── Designation picker modal ── -->
+<style>
+  .modal-bg{position:fixed;inset:0;background:rgba(20,25,50,.45);display:none;align-items:center;justify-content:center;z-index:50;padding:20px}
+  .modal-bg.open{display:flex}
+  .modal{background:var(--panel);border-radius:16px;box-shadow:var(--shadow);width:100%;max-width:560px;max-height:88vh;overflow:auto;padding:22px}
+  .modal h3{margin:0 0 4px;font-size:19px;color:var(--text)}
+  .modal .sub{margin:0 0 12px;color:var(--muted);font-size:13px}
+  .desig-actions{display:flex;justify-content:flex-end;gap:16px;margin-bottom:10px}
+  .desig-actions a{color:var(--brand);font-size:13px;font-weight:600;cursor:pointer}
+  .desig-sec{font-size:11px;font-weight:700;letter-spacing:.5px;color:var(--muted2);margin:14px 0 8px}
+  .desig-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+  .dchip{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:10px;padding:10px 12px;cursor:pointer;font-size:14px;color:var(--text);background:var(--panel);user-select:none}
+  .dchip.on{border-color:var(--brand);background:var(--brand-soft)}
+  .dchip .box{width:18px;height:18px;border-radius:5px;border:1.5px solid var(--muted2);display:flex;align-items:center;justify-content:center;flex:0 0 auto;font-size:12px;color:#fff}
+  .dchip.on .box{background:var(--brand);border-color:var(--brand)}
+  .more-toggle{display:flex;align-items:center;gap:6px;cursor:pointer;color:var(--muted);font-size:11px;font-weight:700;letter-spacing:.5px;margin:16px 0 8px}
+  .desig-add{display:flex;gap:8px}
+  .desig-add input{flex:1;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:14px;background:var(--soft)}
+  .desig-add button{border:1px solid var(--line);background:var(--soft);border-radius:10px;padding:0 16px;cursor:pointer;font-weight:600}
+  .modal-foot{display:flex;align-items:center;justify-content:space-between;margin-top:18px;padding-top:14px;border-top:1px solid var(--line);gap:10px}
+  .modal-foot .cnt{font-size:12px;color:var(--muted)}
+  .modal-foot .btn.ghost{background:var(--soft);color:var(--text)}
+</style>
+<div class="modal-bg" id="desigbg" onclick="if(event.target===this)closeDesig()">
+  <div class="modal">
+    <h3>Which designations should we find?</h3>
+    <p class="sub">Pick the decision-makers to look for at this company.</p>
+    <div class="desig-actions"><a onclick="clearDesig()">Clear all</a><a onclick="resetDesig()">Reset to default</a></div>
+    <div class="desig-sec">DEFAULT (RECOMMENDED)</div>
+    <div class="desig-grid" id="desigDefault"></div>
+    <div class="more-toggle" onclick="toggleMore()"><span id="moreArrow">▸</span> MORE DESIGNATIONS</div>
+    <div class="desig-grid" id="desigMore" style="display:none"></div>
+    <div class="desig-sec">ADD ANOTHER DESIGNATION</div>
+    <div class="desig-add">
+      <input id="desigCustom" placeholder="e.g. Head of Procurement, Plant Manager" onkeydown="if(event.key==='Enter'){addCustom();event.preventDefault();}"/>
+      <button onclick="addCustom()">Add</button>
+    </div>
+    <div class="modal-foot">
+      <span class="cnt" id="desigCount">10 selected · each designation runs a search; fewer is faster</span>
+      <div><button class="btn ghost" onclick="closeDesig()">Cancel</button> <button class="btn" onclick="applyDesig()">Enrich</button></div>
+    </div>
+  </div>
+</div>
+<script>
+function dchip(label){
+  const on=DESIG_SEL.has(label);
+  return '<div class="dchip'+(on?' on':'')+'" onclick="toggleDesig(\''+label.replace(/'/g,"\\'")+'\')">'+
+    '<span class="box">'+(on?'✓':'')+'</span>'+label+'</div>';
+}
+function renderDesig(){
+  document.getElementById('desigDefault').innerHTML=DESIG_DEFAULT.map(dchip).join('');
+  document.getElementById('desigMore').innerHTML=DESIG_MORE.concat(DESIG_CUSTOM).map(dchip).join('');
+  const n=DESIG_SEL.size;
+  document.getElementById('desigCount').textContent=n+' selected · each designation runs a search; fewer is faster';
+  document.getElementById('desigBadge').textContent='('+n+')';
+}
+function toggleDesig(label){DESIG_SEL.has(label)?DESIG_SEL.delete(label):DESIG_SEL.add(label);renderDesig();}
+function toggleMore(){const m=document.getElementById('desigMore'),a=document.getElementById('moreArrow');
+  const show=m.style.display==='none';m.style.display=show?'grid':'none';a.textContent=show?'▾':'▸';}
+function clearDesig(){DESIG_SEL.clear();renderDesig();}
+function resetDesig(){DESIG_SEL=new Set(DESIG_DEFAULT);renderDesig();}
+function addCustom(){const i=document.getElementById('desigCustom');const v=(i.value||'').trim();
+  if(!v)return;if(!DESIG_CUSTOM.includes(v)&&!DESIG_DEFAULT.includes(v)&&!DESIG_MORE.includes(v))DESIG_CUSTOM.push(v);
+  DESIG_SEL.add(v);i.value='';document.getElementById('desigMore').style.display='grid';
+  document.getElementById('moreArrow').textContent='▾';renderDesig();}
+function openDesig(){renderDesig();document.getElementById('desigbg').classList.add('open');}
+function closeDesig(){document.getElementById('desigbg').classList.remove('open');}
+function applyDesig(){
+  closeDesig();
+  // re-run for the company already on screen with the new designations
+  if(LASTPICK){pickCompany(LASTPICK);}
+  else{const q=document.getElementById('q').value.trim();if(q)run();}
+}
 </script>
 </body>
 </html>
