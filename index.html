@@ -198,7 +198,7 @@ function renderPeople(people){
         <div class="prole">${p.role||''}</div>
         <div class="ploc">📍 ${p.location||'—'}</div>
         <div class="pacts">
-          <a class="lnk" href="${href}" target="_blank">in · LinkedIn</a>
+          ${href!=='#'?`<a class="lnk" href="${href}" target="_blank">in · LinkedIn</a>`:''}
           ${href!=='#'?`<button class="lnk reveal-btn" onclick="reveal(this,'${encodeURIComponent(p.linkedin)}')">✦ Reveal email</button>`:''}
         </div>
         <div class="contact"></div>
