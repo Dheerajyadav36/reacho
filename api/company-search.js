@@ -107,7 +107,12 @@ module.exports = async (req, res) => {
       linkedin: it.linkedinUrl || "",
       followers: it.followerCount || 0,
       employees: it.employeeCount || 0,
-      industry: (Array.isArray(it.industries) ? it.industries[0] : it.industry) || "",
+      industry: (() => {
+        const raw = Array.isArray(it.industries) ? it.industries[0] : it.industry;
+        if (!raw) return "";
+        if (typeof raw === "string") return raw;
+        return raw.name || raw.label || raw.title || raw.value || "";
+      })(),
       logo: logoOf(it),
       verified: !!it.pageVerified,
       _m: m, _c: isCompany,
@@ -124,4 +129,4 @@ module.exports = async (req, res) => {
   res.status(200).json({ query: q, candidates });
 };
 
-module.exports.config = { maxDuration: 60 };
+module.exports.config = { maxDuration: 90 };

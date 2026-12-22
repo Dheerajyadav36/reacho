@@ -46,8 +46,14 @@ async function fetchFromEngine({ companyName, companyUrl, jobTitles }) {
   if (companyName) body.companyName = companyName;
   if (companyUrl) body.companyLinkedinUrl = companyUrl;
   if (Array.isArray(jobTitles) && jobTitles.length) body.jobTitles = jobTitles;
+  // Ask the engine to return clickable PUBLIC profile URLs (/in/<name>) instead of the
+  // member-id URLs (/in/ACwAA...) that show "Profile Not Found" to logged-out clients.
+  body.resolvePublicUrls = true;
 
-  const url = `https://api.apify.com/v2/acts/${AGENT}/run-sync-get-dataset-items?token=${APIFY_TOKEN}&timeout=120`;
+  // run-sync waits for the whole engine run. The engine can take longer now (small-company
+  // fallback + transient-failure retries), so give it room: 290s here, 300s Vercel function.
+  const RUN_TIMEOUT = Number(process.env.ENGINE_TIMEOUT || 290);
+  const url = `https://api.apify.com/v2/acts/${AGENT}/run-sync-get-dataset-items?token=${APIFY_TOKEN}&timeout=${RUN_TIMEOUT}`;
   const r = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -63,20 +69,29 @@ async function fetchFromEngine({ companyName, companyUrl, jobTitles }) {
     .filter((p) => p && (p.name || p.linkedinUrl) && (p.pick !== "NOT FOUND"))
     .map((p) => {
       const role = p.designation || p.role || "";
+      // isDecisionMaker comes from the engine (true = real senior; false = junior staff
+      // surfaced only for tiny companies). Fall back to the local tier if absent.
+      const isDM = (typeof p.isDecisionMaker === "boolean")
+        ? p.isDecisionMaker : (tierOf(role) !== "other");
       return {
         name: p.name || "",
         role,
         tier: tierOf(role),
+        isDecisionMaker: isDM,
         company: p.company || "",
         location: p.location || "",
         linkedin: p.linkedinUrl || "",
+        memberId: p.linkedinMemberId || "",
         photo: p.photoUrl || "",
         verified: p.verifyStatus === "current-role-at-company" || !!p.currentTitleVerified,
         id: p.linkedinUrl || p.name,
       };
     })
     .filter((p) => p.id && !seen.has(p.id) && seen.add(p.id))
-    .sort((a, b) => TIER_RANK[a.tier] - TIER_RANK[b.tier])
+    // real decision-makers first, then by seniority tier
+    .sort((a, b) => (a.isDecisionMaker === b.isDecisionMaker
+      ? TIER_RANK[a.tier] - TIER_RANK[b.tier]
+      : (a.isDecisionMaker ? -1 : 1)))
     .slice(0, 14);
 }
 
@@ -223,4 +238,4 @@ module.exports = async (req, res) => {
   }
 };
 
-module.exports.config = { maxDuration: 120 };
+module.exports.config = { maxDuration: 300 };

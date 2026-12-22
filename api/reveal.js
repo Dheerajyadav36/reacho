@@ -19,7 +19,7 @@ const APIFY_TOKEN = process.env.APIFY_TOKEN;
 const REVEAL_COST = Number(process.env.REVEAL_COST || 1);
 // Apify run-sync endpoint: waits for the actor and returns dataset items directly.
 function apifyUrl(actor) {
-  return `https://api.apify.com/v2/acts/${actor}/run-sync-get-dataset-items?token=${APIFY_TOKEN}&timeout=55`;
+  return `https://api.apify.com/v2/acts/${actor}/run-sync-get-dataset-items?token=${APIFY_TOKEN}&timeout=90`;
 }
 
 // ---------- auth + credits (service key, server-side only) ----------
@@ -145,4 +145,4 @@ module.exports = async (req, res) => {
 };
 
 // Apify run-sync can take ~30-55s; give the function room (Vercel Pro allows this).
-module.exports.config = { maxDuration: 60 };
+module.exports.config = { maxDuration: 100 };
