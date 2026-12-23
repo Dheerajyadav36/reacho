@@ -85,6 +85,22 @@
   .contact{margin-top:9px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
   .contact .lnk{background:var(--accent-soft);color:#0f9d6e;border-color:#cdeee0}
   .pcard .chk{position:absolute;top:14px;right:14px;width:16px;height:16px;accent-color:var(--brand)}
+  /* LinkedIn verify button (Sales-Navigator style) */
+  .lnk svg{width:14px;height:14px;flex:none}
+  .linkedin-ic{color:#0a66c2;border-color:#cfe0f5;font-weight:600}
+  .linkedin-ic:hover{background:#eaf3fc;border-color:#0a66c2}
+  /* email request + pending (Lusha/Apollo style) */
+  .req-pending{display:inline-flex;align-items:center;gap:7px;font-size:12px;color:#c67c0c;background:#fff6e8;border:1px solid #f3dcae;padding:5px 10px;border-radius:7px}
+  .req-sub{color:var(--muted2);font-size:11px;font-weight:400}
+  .spin{width:12px;height:12px;border:2px solid #edc879;border-top-color:transparent;border-radius:50%;display:inline-block;animation:spin .7s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .email-chip{background:var(--accent-soft);color:#0f9d6e;border:1px solid #cdeee0;padding:5px 10px;border-radius:7px;font-size:12px;display:inline-flex;align-items:center;gap:5px;text-decoration:none;font-weight:600;animation:pop .3s ease both}
+  .nores{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted2)}
+  .empty-state{grid-column:1/-1;text-align:center;padding:40px 18px;color:var(--muted)}
+  .empty-state .es-ic{font-size:30px;margin-bottom:8px}
+  .empty-state .big{font-size:15.5px;font-weight:700;color:var(--text);margin-bottom:6px}
+  .empty-state .sub{font-size:13px;line-height:1.55;max-width:420px;margin:0 auto}
+  .trust-note{grid-column:1/-1;font-size:11.5px;color:var(--muted2);text-align:center;margin-top:4px;display:flex;align-items:center;justify-content:center;gap:5px}
   .skel{background:var(--panel);border:1px solid var(--line);border-radius:13px;height:98px;position:relative;overflow:hidden}
   .skel::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(0,0,0,.04),transparent);animation:sh 1.2s infinite}
   @keyframes sh{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
@@ -98,7 +114,7 @@
     <div class="brand"><div class="logo"></div>Reacho<small>AI</small></div>
     <div class="credits">
       <a href="/pricing.html" class="navlink">Pricing</a>
-      <div class="pill"><b id="credits">45</b>&nbsp;searches left</div>
+      <div class="pill"><b id="credits">100</b>&nbsp;searches left</div>
       <button class="logout" id="logoutBtn" style="display:none" onclick="logout()">Logout</button>
       <div class="avatar" id="avatar" title="">·</div>
     </div>
@@ -185,33 +201,53 @@ function mockFor(name){const k=String(name).toLowerCase().replace(/[^a-z]/g,'');
 function showSkeleton(){const g=document.getElementById('grid');g.innerHTML='';for(let i=0;i<4;i++){const d=document.createElement('div');d.className='skel';g.appendChild(d);}}
 function setHead(name,veri,cls){document.getElementById('cname').textContent=name;document.getElementById('clogo').textContent=initials(name)[0]||'·';const v=document.getElementById('veri');v.textContent=veri;v.className='veri'+(cls?' '+cls:'');}
 
+const LI_SVG='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M20.45 20.45h-3.56v-5.57c0-1.33-.02-3.04-1.85-3.04-1.85 0-2.14 1.45-2.14 2.94v5.67H9.34V9h3.42v1.56h.05c.48-.9 1.64-1.85 3.37-1.85 3.6 0 4.27 2.37 4.27 5.46v6.28zM5.34 7.43a2.07 2.07 0 1 1 0-4.14 2.07 2.07 0 0 1 0 4.14zM7.12 20.45H3.56V9h3.56v11.45zM22.22 0H1.77C.79 0 0 .77 0 1.73v20.54C0 23.23.79 24 1.77 24h20.45c.98 0 1.78-.77 1.78-1.73V1.73C24 .77 23.2 0 22.22 0z"/></svg>';
+
 function renderPeople(people){
   const g=document.getElementById('grid');g.innerHTML='';
+  // No verified people → trust-building empty state (we NEVER show wrong people)
+  if(!people||!people.length){
+    g.innerHTML=`<div class="empty-state">
+      <div class="es-ic">🔍</div>
+      <div class="big">No verified decision-makers to show yet</div>
+      <div class="sub">Reacho only shows people we can confirm are a <b>correct match</b> for this exact company — we never fill the list with wrong or guessed profiles. Try a larger entity, a different spelling, or add specific titles in “Target roles”.</div>
+    </div>`;
+    return;
+  }
   people.forEach((p,idx)=>{
     const el=document.createElement('div');el.className='pcard';el.style.animationDelay=(idx*55)+'ms';
-    const href=p.linkedin&&p.linkedin!=='#'?p.linkedin:'#';
+    const href=p.linkedin&&p.linkedin!=='#'?p.linkedin:'';
     const pic=p.photo?`<div class="ppic" style="background-image:url('${p.photo}');background-size:cover;background-position:center"></div>`:`<div class="ppic">${initials(p.name)}</div>`;
+    const sub=[p.role||'', p.company||''].filter(Boolean).join(' · ');
     el.innerHTML=`<input type="checkbox" class="chk">
       ${pic}
       <div class="pinfo">
         <div class="pname">${p.name} <span class="tier t-${p.tier||'other'}">${tLabel[p.tier||'other']}</span></div>
-        <div class="prole">${p.role||''}</div>
+        <div class="prole">${sub}</div>
         <div class="ploc">📍 ${p.location||'—'}</div>
         <div class="pacts">
-          ${href!=='#'?`<a class="lnk" href="${href}" target="_blank">in · LinkedIn</a>`:''}
-          ${href!=='#'?`<button class="lnk reveal-btn" onclick="reveal(this,'${encodeURIComponent(p.linkedin)}')">✦ Reveal email</button>`:''}
+          ${href?`<a class="lnk linkedin-ic" href="${href}" target="_blank" rel="noopener" title="Open & verify on LinkedIn">${LI_SVG} LinkedIn</a>`:''}
+          <button class="lnk reveal-btn" onclick="reveal(this,'${encodeURIComponent(href)}')">✉ Get verified email</button>
         </div>
         <div class="contact"></div>
       </div>`;
     g.appendChild(el);
   });
+  // reassurance line under the grid
+  const note=document.createElement('div');note.className='trust-note';
+  note.innerHTML='🔒 Every profile above is a verified match — Reacho hides anything it isn’t sure about.';
+  g.appendChild(note);
 }
 
 async function reveal(btn,encUrl){
   const url=decodeURIComponent(encUrl||'');
-  if(!url||url==='#')return;
+  if(!url||url==='#'||!/linkedin\.com\/in\//i.test(url)){
+    const slot0=btn.closest('.pcard').querySelector('.contact');
+    slot0.innerHTML='<span class="nores">No LinkedIn profile to fetch from</span>';btn.style.display='none';return;}
   const card=btn.closest('.pcard');const slot=card.querySelector('.contact');
-  btn.disabled=true;const old=btn.innerHTML;btn.innerHTML='Revealing…';
+  // Lusha/Apollo-style: request goes out, show a live "finding…" state (engine takes ~30–60s)
+  btn.style.display='none';
+  slot.innerHTML='<span class="req-pending"><span class="spin"></span>Request sent · finding verified email… <span class="req-sub">usually ~30–60s</span></span>';
   try{
     const token=window.getToken?await window.getToken():null;
     const r=await fetch('/api/reveal',{method:'POST',
@@ -219,17 +255,21 @@ async function reveal(btn,encUrl){
       body:JSON.stringify({linkedin:url,company:(LASTDATA&&LASTDATA.company)||''})});
     if(r.status===401){location.replace('/auth.html');return;}
     if(r.status===402){const d=await r.json().catch(()=>({}));
-      slot.innerHTML='<span style="color:#d98a16;font-size:12px">'+((d&&d.message)||'Out of credits')+' <a href="/pricing.html" style="color:var(--brand);font-weight:600">Upgrade →</a></span>';
-      btn.style.display='none';return;}
+      slot.innerHTML='<span style="color:#d98a16;font-size:12px">'+((d&&d.message)||'Out of credits')+' <a href="/pricing.html" style="color:var(--brand);font-weight:600">Upgrade →</a></span>';return;}
+    if(r.status===503){slot.innerHTML='<span class="nores">Email reveal isn’t enabled yet</span>';return;}
+    if(!r.ok)throw 0;
     const d=await r.json();
     if(typeof d.creditsLeft==='number')setCredits(d.creditsLeft);
-    if(!d.found){slot.innerHTML='<span style="color:var(--muted2);font-size:12px">No verified contact found</span>';btn.style.display='none';return;}
+    if(!d.found){slot.innerHTML='<span class="nores">✕ No verified email found — no credit charged</span>';return;}
     let html='';
-    if(d.email)html+='<a class="lnk" href="mailto:'+d.email+'">✉ '+d.email+(d.emailType==='work'?' <span style="color:#0f9d6e;font-size:10px">✓ work</span>':'')+'</a>';
-    if(d.phone)html+='<a class="lnk" href="tel:'+d.phone+'">📞 '+d.phone+'</a>';
-    slot.innerHTML=html;btn.style.display='none';
-  }catch(e){btn.disabled=false;btn.innerHTML=old;
-    slot.innerHTML='<span style="color:var(--muted2);font-size:12px">Could not reveal — try again</span>';}
+    if(d.email)html+='<a class="email-chip" href="mailto:'+d.email+'">✉ '+d.email+(d.emailType==='work'?' <span style="color:#0f9d6e;font-size:10px">✓ work</span>':'')+'</a>';
+    if(d.phone)html+='<a class="email-chip" href="tel:'+d.phone+'">📞 '+d.phone+'</a>';
+    slot.innerHTML=html||'<span class="nores">✕ No verified email found — no credit charged</span>';
+  }catch(e){
+    // restore the button so the user can retry
+    slot.innerHTML='<span class="nores">Couldn’t fetch — tap to try again</span>';
+    btn.style.display='';
+  }
 }
 
 // ── Step 1: name → company picker (user selects the EXACT entity = no wrong data) ──
