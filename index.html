@@ -101,6 +101,18 @@
   .empty-state .big{font-size:15.5px;font-weight:700;color:var(--text);margin-bottom:6px}
   .empty-state .sub{font-size:13px;line-height:1.55;max-width:420px;margin:0 auto}
   .trust-note{grid-column:1/-1;font-size:11.5px;color:var(--muted2);text-align:center;margin-top:4px;display:flex;align-items:center;justify-content:center;gap:5px}
+  /* results toolbar: select all + copy + export */
+  .gridbar{display:flex;align-items:center;gap:12px;margin-bottom:12px;padding:9px 13px;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow)}
+  .gridbar .selall{display:flex;align-items:center;gap:7px;font-size:13px;color:var(--text);cursor:pointer;font-weight:500}
+  .gridbar .selall input{width:15px;height:15px;accent-color:var(--brand);cursor:pointer}
+  .gridbar .selcount{font-size:12px;color:var(--muted)}
+  .minibtn{background:var(--panel);border:1px solid var(--line);color:var(--text);padding:7px 12px;border-radius:8px;font-size:12.5px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;box-shadow:var(--shadow)}
+  .minibtn:hover{border-color:var(--brand);color:var(--brand)}
+  .copy-ic{cursor:pointer}
+  .copied{color:#0f9d6e !important;border-color:#cdeee0 !important;background:var(--accent-soft) !important}
+  /* toast */
+  #toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(20px);background:#13203a;color:#fff;font-size:13px;padding:10px 16px;border-radius:9px;box-shadow:0 8px 24px rgba(0,0,0,.2);opacity:0;pointer-events:none;transition:.22s;z-index:120;display:flex;align-items:center;gap:7px}
+  #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
   .skel{background:var(--panel);border:1px solid var(--line);border-radius:13px;height:98px;position:relative;overflow:hidden}
   .skel::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(0,0,0,.04),transparent);animation:sh 1.2s infinite}
   @keyframes sh{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
@@ -158,8 +170,16 @@
             <a onclick="exp('csv')">CSV (.csv)</a>
             <a onclick="exp('xml')">XML (.xml)</a>
             <a onclick="exp('json')">JSON (.json)</a>
+            <a onclick="expAll()" style="border-top:1px solid var(--line);margin-top:4px;color:var(--brand);font-weight:600">⬇ All formats</a>
           </div>
         </div>
+      </div>
+      <div class="gridbar" id="gridbar" style="display:none">
+        <label class="selall"><input type="checkbox" id="selAll" onclick="toggleSelAll(this)"> Select all</label>
+        <span class="selcount" id="selCount">0 selected</span>
+        <span style="flex:1"></span>
+        <button class="minibtn" onclick="copySelected()" title="Copy selected (or all) to clipboard">⧉ Copy</button>
+        <button class="minibtn" onclick="revealSelected()" title="Fetch verified emails for selected">✉ Get emails</button>
       </div>
       <div class="grid" id="grid"></div>
     </section>
@@ -203,10 +223,12 @@ function setHead(name,veri,cls){document.getElementById('cname').textContent=nam
 
 const LI_SVG='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M20.45 20.45h-3.56v-5.57c0-1.33-.02-3.04-1.85-3.04-1.85 0-2.14 1.45-2.14 2.94v5.67H9.34V9h3.42v1.56h.05c.48-.9 1.64-1.85 3.37-1.85 3.6 0 4.27 2.37 4.27 5.46v6.28zM5.34 7.43a2.07 2.07 0 1 1 0-4.14 2.07 2.07 0 0 1 0 4.14zM7.12 20.45H3.56V9h3.56v11.45zM22.22 0H1.77C.79 0 0 .77 0 1.73v20.54C0 23.23.79 24 1.77 24h20.45c.98 0 1.78-.77 1.78-1.73V1.73C24 .77 23.2 0 22.22 0z"/></svg>';
 
+function gbar(){return document.getElementById('gridbar');}
 function renderPeople(people){
   const g=document.getElementById('grid');g.innerHTML='';
   // No verified people → trust-building empty state (we NEVER show wrong people)
   if(!people||!people.length){
+    if(gbar())gbar().style.display='none';
     g.innerHTML=`<div class="empty-state">
       <div class="es-ic">🔍</div>
       <div class="big">No verified decision-makers to show yet</div>
@@ -215,11 +237,11 @@ function renderPeople(people){
     return;
   }
   people.forEach((p,idx)=>{
-    const el=document.createElement('div');el.className='pcard';el.style.animationDelay=(idx*55)+'ms';
+    const el=document.createElement('div');el.className='pcard';el.style.animationDelay=(idx*55)+'ms';el.dataset.idx=idx;
     const href=p.linkedin&&p.linkedin!=='#'?p.linkedin:'';
     const pic=p.photo?`<div class="ppic" style="background-image:url('${p.photo}');background-size:cover;background-position:center"></div>`:`<div class="ppic">${initials(p.name)}</div>`;
     const sub=[p.role||'', p.company||''].filter(Boolean).join(' · ');
-    el.innerHTML=`<input type="checkbox" class="chk">
+    el.innerHTML=`<input type="checkbox" class="chk" onclick="updateSel()">
       ${pic}
       <div class="pinfo">
         <div class="pname">${p.name} <span class="tier t-${p.tier||'other'}">${tLabel[p.tier||'other']}</span></div>
@@ -227,7 +249,8 @@ function renderPeople(people){
         <div class="ploc">📍 ${p.location||'—'}</div>
         <div class="pacts">
           ${href?`<a class="lnk linkedin-ic" href="${href}" target="_blank" rel="noopener" title="Open & verify on LinkedIn">${LI_SVG} LinkedIn</a>`:''}
-          <button class="lnk reveal-btn" onclick="reveal(this,'${encodeURIComponent(href)}')">✉ Get verified email</button>
+          <button class="lnk reveal-btn" onclick="reveal(this,'${encodeURIComponent(href)}',${idx})">✉ Get verified email</button>
+          <button class="lnk copy-ic" onclick="copyPerson(${idx},this)" title="Copy this lead">⧉ Copy</button>
         </div>
         <div class="contact"></div>
       </div>`;
@@ -237,9 +260,11 @@ function renderPeople(people){
   const note=document.createElement('div');note.className='trust-note';
   note.innerHTML='🔒 Every profile above is a verified match — Reacho hides anything it isn’t sure about.';
   g.appendChild(note);
+  // show + reset the bulk toolbar
+  if(gbar()){gbar().style.display='flex';const sa=document.getElementById('selAll');if(sa)sa.checked=false;updateSel();}
 }
 
-async function reveal(btn,encUrl){
+async function reveal(btn,encUrl,idx){
   const url=decodeURIComponent(encUrl||'');
   if(!url||url==='#'||!/linkedin\.com\/in\//i.test(url)){
     const slot0=btn.closest('.pcard').querySelector('.contact');
@@ -261,8 +286,11 @@ async function reveal(btn,encUrl){
     const d=await r.json();
     if(typeof d.creditsLeft==='number')setCredits(d.creditsLeft);
     if(!d.found){slot.innerHTML='<span class="nores">✕ No verified email found — no credit charged</span>';return;}
+    // persist into the row so Copy / Export include it
+    if(LASTDATA&&LASTDATA.people&&LASTDATA.people[idx]){if(d.email)LASTDATA.people[idx].email=d.email;if(d.phone)LASTDATA.people[idx].phone=d.phone;}
     let html='';
-    if(d.email)html+='<a class="email-chip" href="mailto:'+d.email+'">✉ '+d.email+(d.emailType==='work'?' <span style="color:#0f9d6e;font-size:10px">✓ work</span>':'')+'</a>';
+    if(d.email)html+='<a class="email-chip" href="mailto:'+d.email+'">✉ '+d.email+(d.emailType==='work'?' <span style="color:#0f9d6e;font-size:10px">✓ work</span>':'')+'</a>'
+      +'<button class="lnk copy-ic" onclick="copyText('+JSON.stringify(d.email)+',this)" title="Copy email">⧉</button>';
     if(d.phone)html+='<a class="email-chip" href="tel:'+d.phone+'">📞 '+d.phone+'</a>';
     slot.innerHTML=html||'<span class="nores">✕ No verified email found — no credit charged</span>';
   }catch(e){
@@ -359,20 +387,63 @@ async function loadPeople(params, displayName){
 }
 function demo(n){document.getElementById('q').value=n;run();}
 function toggleMenu(){document.getElementById('menu').classList.toggle('open');}
-// client-side export from the already-fetched data (no extra API call / no extra credit)
+// ── selection + clipboard + export helpers (all client-side, no extra credit) ──
+function selectedPeople(){
+  const all=(LASTDATA&&LASTDATA.people)||[];
+  if(!all.length)return [];
+  const checked=[...document.querySelectorAll('.pcard')].filter(c=>c.querySelector('.chk')&&c.querySelector('.chk').checked);
+  if(!checked.length)return all;                       // none ticked → act on all
+  return checked.map(c=>all[Number(c.dataset.idx)]).filter(Boolean);
+}
+function updateSel(){
+  const boxes=[...document.querySelectorAll('.pcard .chk')];
+  const n=boxes.filter(b=>b.checked).length;
+  const lbl=document.getElementById('selCount');
+  if(lbl)lbl.textContent=(n?n+' selected':'Select leads · '+boxes.length+' found');
+  const sa=document.getElementById('selAll');
+  if(sa){sa.checked=n>0&&n===boxes.length;sa.indeterminate=n>0&&n<boxes.length;}
+}
+function toggleSelAll(cb){document.querySelectorAll('.pcard .chk').forEach(b=>b.checked=cb.checked);updateSel();}
+function toast(msg){let t=document.getElementById('toast');if(!t){t=document.createElement('div');t.id='toast';document.body.appendChild(t);}t.textContent=msg;t.classList.add('show');clearTimeout(window._tt);window._tt=setTimeout(()=>t.classList.remove('show'),1700);}
+async function copyText(str,btn,msg){
+  try{ await navigator.clipboard.writeText(str); }
+  catch(e){ const ta=document.createElement('textarea');ta.value=str;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();try{document.execCommand('copy')}catch(_){}ta.remove(); }
+  if(btn){const o=btn.innerHTML;btn.innerHTML='✓';btn.classList.add('copied');setTimeout(()=>{btn.innerHTML=o;btn.classList.remove('copied')},1200);}
+  toast(msg||'Copied to clipboard');
+}
+function personLine(p){return [p.name,p.role,p.company,p.location,(p.linkedin&&p.linkedin!=='#')?p.linkedin:'',p.email||''].filter(Boolean).join(' · ');}
+function copyPerson(idx,btn){const p=((LASTDATA&&LASTDATA.people)||[])[idx];if(!p)return;copyText(personLine(p),btn,'Lead copied');}
+function copySelected(){
+  const ppl=selectedPeople();if(!ppl.length){toast('Nothing to copy');return;}
+  const head=['Name','Title','Company','Location','LinkedIn','Email'].join('\t');
+  const rows=ppl.map(p=>[p.name||'',p.role||'',p.company||'',p.location||'',(p.linkedin&&p.linkedin!=='#')?p.linkedin:'',p.email||''].join('\t'));
+  copyText([head].concat(rows).join('\n'),null,'Copied '+ppl.length+' lead'+(ppl.length>1?'s':''));
+}
+// Bulk fetch verified emails for selected rows (each click = 1 credit, server-enforced)
+function revealSelected(){
+  const checked=[...document.querySelectorAll('.pcard')].filter(c=>c.querySelector('.chk')&&c.querySelector('.chk').checked);
+  const scope=checked.length?checked:[...document.querySelectorAll('.pcard')];
+  const targets=scope.map(c=>c.querySelector('.reveal-btn')).filter(b=>b&&b.style.display!=='none');
+  if(!targets.length){toast('No rows to fetch (emails already shown?)');return;}
+  if(targets.length>3 && !confirm('Fetch verified emails for '+targets.length+' leads? Each uses 1 credit.'))return;
+  toast('Fetching '+targets.length+' email'+(targets.length>1?'s':'')+'…');
+  targets.forEach(b=>b.click());
+}
+// client-side export (selected rows, or all). No extra API call / no extra credit.
 function exp(fmt){document.getElementById('menu').classList.remove('open');
-  if(!LASTDATA||!LASTDATA.people||!LASTDATA.people.length){alert('Search a company first');return;}
-  const company=LASTDATA.company||'reacho', people=LASTDATA.people;
+  const people=selectedPeople();
+  if(!people.length){alert('Search a company first');return;}
+  const company=LASTDATA.company||'reacho';
   let content, mime;
   if(fmt==='csv'){
     const esc=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
-    content=['Name,Role,Tier,Location,LinkedIn'].concat(
-      people.map(p=>[p.name,p.role,p.tier,p.location,p.linkedin].map(esc).join(','))).join('\n');
+    content=['Name,Title,Company,Tier,Location,LinkedIn,Email'].concat(
+      people.map(p=>[p.name,p.role,p.company,p.tier,p.location,(p.linkedin&&p.linkedin!=='#')?p.linkedin:'',p.email||''].map(esc).join(','))).join('\n');
     mime='text/csv';
   } else if(fmt==='xml'){
     const esc=v=>String(v==null?'':v).replace(/[<>&]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;'}[c]));
     content='<?xml version="1.0" encoding="UTF-8"?>\n<company name="'+esc(company)+'">\n'+
-      people.map(p=>'  <person>\n    <name>'+esc(p.name)+'</name>\n    <role>'+esc(p.role)+'</role>\n    <tier>'+(p.tier||'')+'</tier>\n    <location>'+esc(p.location)+'</location>\n    <linkedin>'+esc(p.linkedin)+'</linkedin>\n  </person>').join('\n')+'\n</company>';
+      people.map(p=>'  <person>\n    <name>'+esc(p.name)+'</name>\n    <title>'+esc(p.role)+'</title>\n    <company>'+esc(p.company)+'</company>\n    <tier>'+(p.tier||'')+'</tier>\n    <location>'+esc(p.location)+'</location>\n    <linkedin>'+esc((p.linkedin&&p.linkedin!=='#')?p.linkedin:'')+'</linkedin>\n    <email>'+esc(p.email||'')+'</email>\n  </person>').join('\n')+'\n</company>';
     mime='application/xml';
   } else {
     content=JSON.stringify({company,count:people.length,people},null,2); mime='application/json';
@@ -381,6 +452,12 @@ function exp(fmt){document.getElementById('menu').classList.remove('open');
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);
   a.download=company.replace(/[^\w.-]+/g,'_')+'-reacho.'+fmt;
   document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+// download CSV + XML + JSON together
+function expAll(){document.getElementById('menu').classList.remove('open');
+  if(!selectedPeople().length){alert('Search a company first');return;}
+  ['csv','xml','json'].forEach((f,i)=>setTimeout(()=>exp(f),i*400));
+  toast('Downloading CSV + XML + JSON');
 }
 document.addEventListener('click',e=>{if(!e.target.closest('.exportwrap'))document.getElementById('menu').classList.remove('open');});
 // (first paint is triggered from the auth module below, once the token is ready)
